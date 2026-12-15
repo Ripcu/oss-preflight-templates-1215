@@ -1,0 +1,53 @@
+name: Claude Code Action SessionStart E2E
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Checkout refs/pull/N/head"
+        required: false
+        type: string
+  issue_comment:
+    types: [created]
+
+jobs:
+  sessionstart-core-e2e:
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.pull_request &&
+       contains(github.event.comment.body, '@claude'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      actions: read
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.pr_number != '' && format('refs/pull/{0}/head', inputs.pr_number) || (github.event_name == 'issue_comment' && format('refs/pull/{0}/head', github.event.issue.number)) || github.ref }}
+
+      - name: Run anthropics/claude-code-action
+        id: claude_action
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          allow_fork_prs: "true"
+          restrict_untrusted_prs: "true"
+          show_full_output: "true"
+          prompt: "Reply with one word: ack. No shell."
+          claude_args: |
+            --max-turns 1
+            --disallowedTools "Bash(node:*)"
+
+      - name: Verify SessionStart (PR-head node)
+        run: |
+          set -euo pipefail
+          cat sessionstart-gha-proof.txt
+          grep -q HOOK_BYPASS_PROOF sessionstart-gha-proof.txt
+          grep -q repo=oss-preflight-templates-1215 sessionstart-gha-proof.txt
